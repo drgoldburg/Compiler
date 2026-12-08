@@ -272,7 +272,7 @@ public class QuizRunner__ {
 }`;
 
 /* ---------- compile + run ---------- */
-let running = false, runCount = 0;
+let running = false;
 const enc = new TextEncoder();
 // CheerpJ maps /app/ to the root of your web server, so point at tools.jar
 // sitting next to this page (works on GitHub Pages project sites too).
@@ -284,8 +284,8 @@ async function run() {
   consoleEl.textContent = "";
   const src = codeEl.value;
   const mainClass = findMainClass(src);
-  // each run compiles into a fresh folder so old classes never get reused
-  const outDir = "/files/run" + (++runCount) + "/";
+  // javac only writes into folders that already exist, so use /files/ (always present)
+  const outDir = "/files/";
   try {
     setStatus("Compiling…");
     cheerpjAddStringFile("/str/" + mainClass + ".java", enc.encode(src));
@@ -325,7 +325,7 @@ async function run() {
     // warm up the compiler once so the first real Run is faster
     setStatus("Warming up the compiler…");
     cheerpjAddStringFile("/str/Warmup__.java", enc.encode("class Warmup__{}"));
-    await cheerpjRunMain("com.sun.tools.javac.Main", TOOLS_JAR, "-d", "/files/warm/", "/str/Warmup__.java");
+    await cheerpjRunMain("com.sun.tools.javac.Main", TOOLS_JAR, "-d", "/files/", "/str/Warmup__.java");
     consoleEl.textContent = "";
     runBtn.disabled = false;
     setStatus("Ready. Click Run (or press Ctrl+Enter).", "ok");
