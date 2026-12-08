@@ -13,6 +13,7 @@
     --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; }
   body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
   button {
@@ -92,7 +93,6 @@
   .muted { color: var(--muted); }
   #cheerpj-display { display: none; }
   .credit { font-size: 11px; color: var(--muted); text-align: right; padding: 3px 10px; background: var(--panel); border-top: 1px solid var(--line); }
-  .credit a { color: inherit; }
 
   /* ---------- teacher panel ---------- */
   aside {
@@ -733,9 +733,8 @@ function applyLanguage() {
   $("restartBtn").title = A.lang === "python"
     ? "Starts a fresh Python. Your code is kept."
     : "Use this if a program is stuck (infinite loop). Your code is kept.";
-  $("credit").innerHTML = A.lang === "python"
-    ? 'Runs on <a href="https://pyodide.org" target="_blank" rel="noopener">Pyodide</a>'
-    : 'Built with <a href="https://cheerpj.com" target="_blank" rel="noopener">CheerpJ</a>';
+  // plain text on purpose: nothing in the editor links away from the page
+  $("credit").textContent = A.lang === "python" ? "Runs on Pyodide" : "Built with CheerpJ";
   setStatus(`Loading ${langName()}… (the first load can take a little while)`);
 }
 
@@ -758,8 +757,8 @@ function applyLanguage() {
     if (a) {
       try { A = await unpack(a); S_KEY = "java-editor:" + hashStr(a); }
       catch (e) { setStatus("This assignment link looks damaged. Ask your teacher for a new one.", "err"); }
-    } else if (params.get("lang") === "python") {
-      A = BLANK("python"); S_KEY = "java-editor:python";
+    } else if (LANGS[params.get("lang")]) {
+      A = BLANK(params.get("lang")); S_KEY = "java-editor:blank-" + params.get("lang");
     }
     applyLanguage(); initStudent();
   }
