@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java Editor</title>
+<!-- CheerpJ: a Java Virtual Machine that runs inside the browser (WebAssembly). -->
+<script src="https://cjrtnc.leaningtech.com/5.0/loader.js"></script>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1f2328; --muted: #6b7280;
+    --line: #d9d9d4; --accent: #1d5fd1; --accent-ink: #ffffff;
+    --ok: #18794e; --err: #b42318; --gutter: #f0f0ec;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink); background: var(--bg);
+    display: flex; flex-direction: column; min-height: 520px;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 14px; font-weight: 600; margin: 0 auto 0 0; }
+  button {
+    font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  }
+  button:hover:not(:disabled) { border-color: #b8b8b0; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { color: var(--muted); font-size: 13px; }
+  #status.ok { color: var(--ok); } #status.err { color: var(--err); }
+
+  main { flex: 1; display: grid; grid-template-rows: minmax(220px, 3fr) minmax(140px, 2fr); min-height: 0; }
+  .editor-wrap { display: flex; min-height: 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #gutter {
+    font: 13px/1.5 var(--mono); color: var(--muted); background: var(--gutter);
+    padding: 10px 8px 10px 10px; text-align: right; user-select: none;
+    overflow: hidden; white-space: pre; min-width: 3.2em; border-right: 1px solid var(--line);
+  }
+  #code {
+    flex: 1; resize: none; border: 0; outline: 0; margin: 0;
+    font: 13px/1.5 var(--mono); padding: 10px; color: var(--ink); background: var(--panel);
+    white-space: pre; overflow: auto; tab-size: 4;
+  }
+  .bottom { display: grid; grid-template-columns: 1fr 2fr; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .pane h2 {
+    font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--muted); margin: 0; padding: 6px 10px; background: var(--gutter); border-bottom: 1px solid var(--line);
+  }
+  #stdin {
+    flex: 1; resize: none; border: 0; outline: 0; padding: 8px 10px;
+    font: 13px/1.5 var(--mono); background: var(--panel); color: var(--ink);
+  }
+  /* CheerpJ writes System.out / System.err and compiler errors into #console */
+  #console {
+    flex: 1; margin: 0; padding: 8px 10px; overflow: auto;
+    font: 13px/1.5 var(--mono); background: #111418; color: #e6e6e6; white-space: pre-wrap;
+  }
+  #cheerpj-display { display: none; }
+  @media (max-width: 640px) { .bottom { grid-template-columns: 1fr; } .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Java</h1>
+  <span id="status">Loading Java… (first load can take a little while)</span>
+  <button id="resetBtn" title="Put the starter code back">Reset code</button>
+  <button id="restartBtn" title="Use this if a program is stuck in an infinite loop. Your code is kept.">Restart Java</button>
+  <button id="runBtn" class="primary" disabled>▶ Run</button>
+</header>
+
+<main>
+  <div class="editor-wrap">
+    <div id="gutter">1</div>
+    <textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Java code"></textarea>
+  </div>
+  <div class="bottom">
+    <section class="pane">
+      <h2>Input (for Scanner)</h2>
+      <textarea id="stdin" spellcheck="false" placeholder="Type any input your program reads, one value per line"></textarea>
+    </section>
+    <section class="pane">
+      <h2>Output</h2>
+      <pre id="console"></pre>
+    </section>
+  </div>
+</main>
+<div id="cheerpj-display"></div>
+
+<script>
+/* =====================================================================
+   TEACHER SETTINGS
+   ---------------------------------------------------------------------
+   Add starter code for each quiz question here, then choose one in the
+   iframe link with ?q=NAME, for example:
+       https://YOUR-SITE/index.html?q=loops
+   With no ?q= the "default" starter is used.
+   You can also set the header title with &title=Question%203
+   ===================================================================== */
+const STARTERS = {
+  default:
+`public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello, world!");
+    }
+}`,
+
+  loops:
+`public class Main {
+    public static void main(String[] args) {
+        // Print the numbers 1 through 10 on one line, separated by spaces.
+
+    }
+}`,
+
+  input:
+`import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner in = new Scanner(System.in);
+        String name = in.nextLine();
+        int age = in.nextInt();
+        System.out.println("Hi " + name + ", next year you'll be " + (age + 1));
+    }
+}`,
+};
+/* ===================================================================== */
+
+const params = new URLSearchParams(location.search);
+const qKey = params.get("q") || "default";
+const starter = STARTERS[qKey] ?? STARTERS.default;
+const STORE_KEY = "java-editor:" + qKey;
+if (params.get("title")) document.getElementById("title").textContent = params.get("title");
+
+const codeEl = document.getElementById("code");
+const gutter = document.getElementById("gutter");
+const stdinEl = document.getElementById("stdin");
+const consoleEl = document.getElementById("console");
+const statusEl = document.getElementById("status");
+const runBtn = document.getElementById("runBtn");
+
+/* ---------- saving work (so "Restart Java" and accidental reloads don't lose code) ---------- */
+function save() {
+  try { sessionStorage.setItem(STORE_KEY, JSON.stringify({ code: codeEl.value, stdin: stdinEl.value })); } catch (e) {}
+}
+function load() {
+  try { const s = JSON.parse(sessionStorage.getItem(STORE_KEY)); if (s) return s; } catch (e) {}
+  return null;
+}
+const saved = load();
+codeEl.value = saved ? saved.code : starter;
+stdinEl.value = saved ? saved.stdin : "";
+
+/* ---------- editor niceties: line numbers, Tab, auto-indent ---------- */
+function updateGutter() {
+  const n = codeEl.value.split("\n").length;
+  let s = ""; for (let i = 1; i <= n; i++) s += i + "\n";
+  gutter.textContent = s;
+  gutter.scrollTop = codeEl.scrollTop;
+}
+codeEl.addEventListener("input", () => { updateGutter(); save(); });
+stdinEl.addEventListener("input", save);
+codeEl.addEventListener("scroll", () => { gutter.scrollTop = codeEl.scrollTop; });
+
+function insertText(text) {
+  const { selectionStart: a, selectionEnd: b, value } = codeEl;
+  codeEl.value = value.slice(0, a) + text + value.slice(b);
+  codeEl.selectionStart = codeEl.selectionEnd = a + text.length;
+  updateGutter(); save();
+}
+codeEl.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); insertText("    "); return; }
+  if (e.key === "Tab" && e.shiftKey) {
+    e.preventDefault();
+    const v = codeEl.value, a = codeEl.selectionStart;
+    const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+    const spaces = (v.slice(lineStart).match(/^ {1,4}/) || [""])[0].length;
+    if (spaces) {
+      codeEl.value = v.slice(0, lineStart) + v.slice(lineStart + spaces);
+      codeEl.selectionStart = codeEl.selectionEnd = Math.max(lineStart, a - spaces);
+      updateGutter(); save();
+    }
+    return;
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const v = codeEl.value, a = codeEl.selectionStart;
+    const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+    const line = v.slice(lineStart, a);
+    let indent = line.match(/^\s*/)[0];
+    if (/\{\s*$/.test(line)) indent += "    ";
+    insertText("\n" + indent);
+    return;
+  }
+  if (e.key === "}") {
+    // un-indent a closing brace typed on an otherwise blank line
+    const v = codeEl.value, a = codeEl.selectionStart;
+    const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+    const before = v.slice(lineStart, a);
+    if (/^ {4,}$/.test(before)) {
+      e.preventDefault();
+      codeEl.value = v.slice(0, a - 4) + "}" + v.slice(codeEl.selectionEnd);
+      codeEl.selectionStart = codeEl.selectionEnd = a - 3;
+      updateGutter(); save();
+    }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); run(); }
+});
+updateGutter();
+
+/* ---------- buttons ---------- */
+document.getElementById("resetBtn").addEventListener("click", () => {
+  if (codeEl.value !== starter && !window.confirmReset) {
+    // two-click confirm (no browser dialogs; they can freeze LockDown Browser)
+    window.confirmReset = true;
+    setStatus("Click Reset code again to replace your code with the starter code.", "err");
+    setTimeout(() => { window.confirmReset = false; }, 4000);
+    return;
+  }
+  window.confirmReset = false;
+  codeEl.value = starter; updateGutter(); save();
+  setStatus("Starter code restored.");
+});
+document.getElementById("restartBtn").addEventListener("click", () => { save(); location.reload(); });
+runBtn.addEventListener("click", run);
+
+function setStatus(text, kind) {
+  statusEl.textContent = text;
+  statusEl.className = kind || "";
+}
+
+/* ---------- find which class to run ---------- */
+function findMainClass(src) {
+  const clean = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const pub = clean.match(/public\s+(?:final\s+|abstract\s+)*class\s+([A-Za-z_$][\w$]*)/);
+  if (pub) return pub[1];
+  // no public class: pick the class that contains main
+  const re = /class\s+([A-Za-z_$][\w$]*)/g; let m, last = null;
+  const mainIdx = clean.search(/static\s+void\s+main\s*\(/);
+  while ((m = re.exec(clean)) && m.index < mainIdx) last = m[1];
+  return last || "Main";
+}
+
+/* ---------- a tiny launcher that feeds the Input box to System.in ---------- */
+const LAUNCHER = `
+public class QuizRunner__ {
+    public static void main(String[] a) throws Throwable {
+        java.io.File f = new java.io.File("/str/stdin.txt");
+        if (f.exists()) System.setIn(new java.io.FileInputStream(f));
+        try {
+            Class.forName(a[0]).getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable c = e.getCause();
+            if (c instanceof java.util.NoSuchElementException) {
+                System.err.println("Your program tried to read more input than was typed in the Input box.");
+            }
+            c.printStackTrace();
+        } catch (NoSuchMethodException e) {
+            System.err.println("Could not find: public static void main(String[] args) in class " + a[0]);
+        } finally {
+            System.out.flush(); System.err.flush();
+        }
+    }
+}`;
+
+/* ---------- compile + run ---------- */
+let running = false, runCount = 0;
+const enc = new TextEncoder();
+// CheerpJ maps /app/ to the root of your web server, so point at tools.jar
+// sitting next to this page (works on GitHub Pages project sites too).
+const TOOLS_JAR = "/app" + location.pathname.replace(/[^/]*$/, "") + "tools.jar";
+
+async function run() {
+  if (running || runBtn.disabled) return;
+  running = true; runBtn.disabled = true;
+  consoleEl.textContent = "";
+  const src = codeEl.value;
+  const mainClass = findMainClass(src);
+  // each run compiles into a fresh folder so old classes never get reused
+  const outDir = "/files/run" + (++runCount) + "/";
+  try {
+    setStatus("Compiling…");
+    cheerpjAddStringFile("/str/" + mainClass + ".java", enc.encode(src));
+    cheerpjAddStringFile("/str/QuizRunner__.java", enc.encode(LAUNCHER));
+    let input = stdinEl.value;
+    if (input && !input.endsWith("\n")) input += "\n";
+    cheerpjAddStringFile("/str/stdin.txt", enc.encode(input));
+
+    const compileCode = await cheerpjRunMain(
+      "com.sun.tools.javac.Main", TOOLS_JAR,
+      "-nowarn", "-d", outDir,
+      "/str/" + mainClass + ".java", "/str/QuizRunner__.java"
+    );
+    if (compileCode !== 0) {
+      setStatus("Compile error — see Output (line numbers are on the left).", "err");
+      return;
+    }
+    setStatus("Running…");
+    const t0 = performance.now();
+    await cheerpjRunMain("QuizRunner__", outDir, mainClass);
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    if (!consoleEl.textContent) consoleEl.textContent = "(program finished with no output)";
+    setStatus("Finished in " + secs + "s", "ok");
+  } catch (e) {
+    console.error(e);
+    setStatus("Something went wrong. Try Restart Java.", "err");
+  } finally {
+    running = false; runBtn.disabled = false;
+  }
+}
+
+/* ---------- start the Java runtime ---------- */
+(async () => {
+  try {
+    await cheerpjInit({ status: "none" });
+    cheerpjCreateDisplay(-1, -1, document.getElementById("cheerpj-display"));
+    // warm up the compiler once so the first real Run is faster
+    setStatus("Warming up the compiler…");
+    cheerpjAddStringFile("/str/Warmup__.java", enc.encode("class Warmup__{}"));
+    await cheerpjRunMain("com.sun.tools.javac.Main", TOOLS_JAR, "-d", "/files/warm/", "/str/Warmup__.java");
+    consoleEl.textContent = "";
+    runBtn.disabled = false;
+    setStatus("Ready. Click Run (or press Ctrl+Enter).", "ok");
+  } catch (e) {
+    console.error(e);
+    setStatus("Java could not start. Check that LockDown Browser allows leaningtech.com.", "err");
+  }
+})();
+</script>
+</body>
+</html>
