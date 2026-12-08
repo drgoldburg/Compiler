@@ -284,7 +284,7 @@ async function unpack(str) {
 function hashStr(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 
 /* ---------- small helpers ---------- */
-function setStatus(text, kind) { statusEl.textContent = text; statusEl.className = kind || ""; }
+function setStatus(text, kind) { statusEl.textContent = text; statusEl.title = text; statusEl.className = kind || ""; }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 function renderInstructions(text) {
   let h = esc(text || "");
@@ -573,16 +573,34 @@ async function runChecks(record) {
   try {
     showTab("out");
     if (!(await Engine.prepare(codeEl.value))) { setStatus("Compile error. See Output.", "err"); return; }
-    const results = [];
+    const results = [], problems = [], copied = [];
     for (let i = 0; i < A.checks.length; i++) {
       if (!ready) await waitReady();
+      // teacher convenience: a check with no input borrows what's in the Program input box
+      if (record && !(A.checks[i].input || "").trim() && stdinEl.value.trim()) {
+        A.checks[i].input = stdinEl.value; copied.push(i + 1);
+      }
       setStatus(`Running check ${i + 1} of ${A.checks.length}…`);
       const r = await Engine.runOnce(A.checks[i].input, PY_CHECK_TIMEOUT_MS);
       results.push({ got: r.out, pass: !r.stopped && norm(r.out) === norm(A.checks[i].expected) });
-      if (record) A.checks[i].expected = norm(r.out);
+      if (record) {
+        if (r.stopped || looksLikeError(r.out)) { A.checks[i].expected = ""; problems.push(i + 1); }
+        else A.checks[i].expected = norm(r.out);
+      }
     }
     consoleEl.textContent = "(Output from the checks is shown in the Checks tab.)";
-    if (record) { renderTeacherChecks(); teacherChanged(); refreshChecksUI(); setStatus("Expected output filled in from your code.", "ok"); showTab("checks"); return; }
+    if (record) {
+      renderTeacherChecks(); teacherChanged(); refreshChecksUI(); showTab("checks");
+      const note = copied.length ? ` Copied the Program input box into check ${copied.join(", ")}.` : "";
+      if (problems.length) {
+        const which = problems.length === 1 ? "Check " + problems[0] : "Checks " + problems.join(", ");
+        consoleEl.textContent = A.checks.map((c, i) => problems.includes(i + 1)
+          ? `--- Check ${i + 1} (error) ---\n` + results[i].got : "").filter(Boolean).join("\n");
+        showTab("out");
+        setStatus(`${which} ended in an error, so nothing was saved for ${problems.length === 1 ? "it" : "them"}. Does it need input? See Output.${note}`, "err");
+      } else setStatus("Expected output filled in from your code." + note, "ok");
+      return;
+    }
     const passed = results.filter((r) => r.pass).length;
     checksView.innerHTML = `<div style="font-weight:600;margin-bottom:6px">${passed} of ${results.length} checks passed</div>` +
       A.checks.map((c, i) => {
@@ -599,6 +617,10 @@ async function runChecks(record) {
     setStatus(`${passed} of ${results.length} checks passed`, passed === results.length ? "ok" : "err");
   } catch (e) { console.error(e); setStatus("Something went wrong. Try Restart.", "err"); }
   finally { setBusy(false); }
+}
+// output that looks like a crash or compile error (used so the teacher never saves an error as "expected")
+function looksLikeError(out) {
+  return /Traceback \(most recent call last\)|^\s*(?:[\w$]+\.)*\w*(?:Exception|Error)\b|^Your program tried to read more input/m.test(out || "");
 }
 async function waitReady() { while (!ready) await sleep(100); }
 
@@ -636,7 +658,7 @@ function renderTeacherChecks() {
     d.innerHTML = `
       <div class="row"><input type="text" placeholder="Check ${i + 1}" value="${esc(c.name || "")}" data-f="name">
         <button class="small" data-del>Remove</button></div>
-      <label>Input (optional)</label><textarea class="mono" data-f="input" placeholder="One value per line">${esc(c.input || "")}</textarea>
+      <label>Input for this check <span style="font-weight:400;color:var(--muted)">(separate from the Program input box)</span></label><textarea class="mono" data-f="input" placeholder="One value per line, e.g. a name the program asks for">${esc(c.input || "")}</textarea>
       <label>Expected output</label><textarea class="mono" data-f="expected">${esc(c.expected || "")}</textarea>`;
     d.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("input", () => { c[el.dataset.f] = el.value; teacherChanged(); refreshChecksUI(); }));
     d.querySelector("[data-del]").onclick = () => { A.checks.splice(i, 1); renderTeacherChecks(); teacherChanged(); refreshChecksUI(); };
